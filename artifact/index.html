@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ajaia Docs</title>
+<meta name="claude:search" content="Ajaia Docs is a lightweight collaborative document editor in the style of Google Docs. People sign in as one of three seeded demo accounts, create and rename rich-text documents (bold, italic, underline, headings, bulleted and numbered lists), import a .txt or .md file as a new document, and share a document with another demo account as a viewer or editor. It looks like a two-pane app: a document list sidebar on the left and a toolbar-plus-editor on the right.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.snow.min.css" />
+<style>
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:root {
+  --bg: #f7f8fa; --surface: #ffffff; --border: #e1e4e8; --text: #1f2328;
+  --muted: #6b7280; --primary: #3461eb; --primary-dark: #2748bd; --radius: 8px; --sidebar-w: 280px;
+}
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--text); background: var(--bg); }
+.screen { min-height: 100vh; }
+#login-screen { display: flex; align-items: center; justify-content: center; padding: 24px; }
+.login-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 40px; max-width: 440px; width: 100%; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+.login-card h1 { margin: 0 0 8px; font-size: 24px; }
+.muted { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.login-users { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; }
+.login-user-btn { padding: 12px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); cursor: pointer; font-size: 15px; text-align: left; }
+.login-user-btn:hover { border-color: var(--primary); background: #f3f6ff; }
+.login-user-btn .email { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.demo-banner { margin-top: 18px; font-size: 11.5px; color: var(--muted); background: #fff7e6; border: 1px solid #ffe4a8; border-radius: 6px; padding: 8px 10px; text-align: left; }
+.app-layout { display: flex; height: 100vh; }
+.sidebar { width: var(--sidebar-w); flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 16px; }
+.sidebar-header { margin-bottom: 8px; }
+.brand { font-weight: 700; font-size: 17px; margin-bottom: 14px; }
+.btn { font-size: 14px; padding: 9px 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
+.btn-block { width: 100%; display: block; text-align: center; margin-bottom: 8px; }
+.btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn-primary:hover { background: var(--primary-dark); }
+.btn-secondary:hover { background: #f1f2f4; }
+.btn-link { border: none; background: none; color: var(--primary); cursor: pointer; padding: 4px; font-size: 13px; }
+.file-label { cursor: pointer; }
+.hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+.tabs { display: flex; border-bottom: 1px solid var(--border); margin: 10px 0; }
+.tab-btn { flex: 1; background: none; border: none; padding: 8px 4px; font-size: 13px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+.tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+.doc-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.doc-item { padding: 9px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.doc-item:hover { background: #f1f2f4; }
+.doc-item.active { background: #e8edfd; }
+.doc-item .doc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-item .relation-chip { font-size: 10px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); background: #eef0f3; padding: 2px 6px; border-radius: 4px; flex-shrink: 0; }
+.doc-list-empty { color: var(--muted); font-size: 13px; padding: 10px; }
+.sidebar-footer { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 8px; display: flex; align-items: center; justify-content: space-between; }
+.current-user { font-size: 13px; font-weight: 600; }
+.editor-pane { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+.empty-state { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); text-align: center; padding: 20px; }
+.doc-view { max-width: 840px; margin: 0 auto; width: 100%; padding: 28px 32px 60px; }
+.doc-toolbar-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.title-input { flex: 1; font-size: 22px; font-weight: 600; border: none; background: none; padding: 4px 6px; border-radius: 6px; outline: none; font-family: inherit; }
+.title-input:hover, .title-input:focus { background: #f1f2f4; }
+.badge { font-size: 11px; text-transform: uppercase; color: var(--muted); background: #eef0f3; padding: 3px 8px; border-radius: 10px; }
+.save-status { font-size: 12px; color: var(--muted); min-width: 60px; }
+#quill-toolbar { border-radius: var(--radius) var(--radius) 0 0; border-color: var(--border) !important; }
+#quill-editor { background: var(--surface); border-radius: 0 0 var(--radius) var(--radius); min-height: 440px; font-size: 15px; border-color: var(--border) !important; }
+.ql-editor { min-height: 440px; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15,20,30,0.4); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.modal { background: var(--surface); border-radius: 12px; padding: 24px; width: 440px; max-width: 92vw; max-height: 80vh; overflow-y: auto; }
+.modal-header { display: flex; justify-content: space-between; align-items: center; }
+.modal-header h2 { font-size: 17px; margin: 0; }
+.share-rows { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; }
+.share-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.share-row .person { font-size: 14px; }
+.share-row .person .email { display: block; font-size: 12px; color: var(--muted); }
+.share-row select { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); font-family: inherit; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1f2328; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 13px; z-index: 100; max-width: 80vw; text-align: center; }
+.top-banner { background: #eef3ff; border-bottom: 1px solid #d7e2fb; color: #26407a; font-size: 12.5px; padding: 7px 16px; text-align: center; }
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="top-banner">Live demo build &mdash; data is stored in this browser (seeded with sample documents). The companion Node.js server in the submission's source code is the persistent, multi-device backend; see README.</div>
+
+<div id="login-screen" class="screen">
+  <div class="login-card">
+    <h1>Ajaia Docs</h1>
+    <p class="muted">A lightweight collaborative document editor. Pick a demo account to continue.</p>
+    <div id="login-users" class="login-users"></div>
+    <div class="demo-banner">No passwords: this uses seeded demo accounts instead of real authentication, as a documented scope decision for this exercise. Switch accounts anytime from the sidebar.</div>
+  </div>
+</div>
+
+<div id="app-screen" class="screen app-layout" hidden>
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <div class="brand">Ajaia Docs</div>
+      <button id="new-doc-btn" class="btn btn-primary btn-block">+ New document</button>
+      <label class="btn btn-secondary btn-block file-label">
+        Import .txt / .md
+        <input type="file" id="import-input" accept=".txt,.md,.markdown" hidden />
+      </label>
+      <p class="hint">Only .txt and .md files can be imported.</p>
+    </div>
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="owned">My Documents</button>
+      <button class="tab-btn" data-tab="shared">Shared with me</button>
+    </div>
+    <div id="doc-list-owned" class="doc-list"></div>
+    <div id="doc-list-shared" class="doc-list" hidden></div>
+    <div class="sidebar-footer">
+      <div id="current-user-name" class="current-user"></div>
+      <button id="logout-btn" class="btn btn-link">Switch account</button>
+    </div>
+  </aside>
+
+  <main class="editor-pane">
+    <div id="empty-state" class="empty-state"><p>Select a document from the sidebar, or create a new one to get started.</p></div>
+    <div id="doc-view" class="doc-view" hidden>
+      <div class="doc-toolbar-row">
+        <input id="title-input" class="title-input" maxlength="200" placeholder="Untitled document" />
+        <span id="access-badge" class="badge"></span>
+        <span id="save-status" class="save-status"></span>
+        <button id="share-btn" class="btn btn-secondary">Share</button>
+      </div>
+      <div id="quill-toolbar"></div>
+      <div id="quill-editor"></div>
+    </div>
+  </main>
+</div>
+
+<div id="share-modal" class="modal-backdrop" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Share &ldquo;<span id="share-doc-title"></span>&rdquo;</h2>
+      <button id="share-close-btn" class="btn btn-link">Close</button>
+    </div>
+    <p class="muted">Owner: <span id="share-owner-name"></span></p>
+    <div id="share-rows" class="share-rows"></div>
+    <p class="hint">Changes save immediately.</p>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/quill/1.3.7/quill.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // ===================== seeded identities =====================
+  var SEED_USERS = [
+    { id: "u_alice", name: "Alice Chen", email: "alice@ajaia.demo" },
+    { id: "u_bob", name: "Bob Martinez", email: "bob@ajaia.demo" },
+    { id: "u_carol", name: "Carol Singh", email: "carol@ajaia.demo" }
+  ];
+
+  var STORAGE_KEY = "ajaia_docs_demo_v1";
+
+  function uid(prefix) {
+    return prefix + "_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+
+  function nowIso() { return new Date().toISOString(); }
+
+  function escapeHtml(str) {
+    var d = document.createElement("div");
+    d.textContent = str == null ? "" : String(str);
+    return d.innerHTML;
+  }
+
+  // ===================== local persistence layer =====================
+  // A small repository over localStorage, mirroring the shape of the
+  // included Node/Express + JSON-file backend (see server/store.js in the
+  // submission). Swapping this module for a fetch()-based client against
+  // that server is the only change needed to point this same UI at a real
+  // multi-device backend; see ARCHITECTURE.md.
+
+  var db = null;
+
+  function loadDb() {
+    if (db) return db;
+    var raw = null;
+    try { raw = localStorage.getItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+    if (raw) {
+      try { db = JSON.parse(raw); } catch (e) { db = null; }
+    }
+    if (!db) {
+      db = { documents: [], shares: [] };
+      seedData();
+    }
+    return db;
+  }
+
+  function persist() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) { /* storage unavailable: degrade silently */ }
+  }
+
+  function seedData() {
+    var welcome = createDocument({
+      title: "Welcome to Ajaia Docs",
+      ownerId: "u_alice",
+      contentHtml:
+        "<h1>Welcome to Ajaia Docs</h1>" +
+        "<p>This is a <strong>seeded demo document</strong> owned by Alice, shared with <em>Bob</em> as an editor " +
+        "and <em>Carol</em> as a viewer. Sign in as any of the three demo accounts to see the owned/shared " +
+        "distinction right away.</p>" +
+        "<ul><li>Bold, italic and underline formatting</li><li>Headings and lists</li><li>Autosave as you type</li></ul>"
+    });
+    upsertShare({ documentId: welcome.id, userId: "u_bob", role: "editor" });
+    upsertShare({ documentId: welcome.id, userId: "u_carol", role: "viewer" });
+
+    createDocument({
+      title: "Bob's Private Notes",
+      ownerId: "u_bob",
+      contentHtml: "<h2>Private notes</h2><p>Only Bob can see this one &mdash; it hasn't been shared.</p>"
+    });
+
+    createDocument({
+      title: "Q1 Planning Draft",
+      ownerId: "u_carol",
+      contentHtml: "<h2>Q1 Planning</h2><p>A draft owned by Carol. Share it with a teammate using the Share button.</p>"
+    });
+  }
+
+  function createDocument(opts) {
+    var d = loadDb();
+    var doc = {
+      id: uid("doc"),
+      title: (opts.title || "Untitled document").slice(0, 200),
+      contentHtml: opts.contentHtml || "",
+      ownerId: opts.ownerId,
+      createdAt: nowIso(),
+      updatedAt: nowIso()
+    };
+    d.documents.push(doc);
+    persist();
+    return doc;
+  }
+
+  function getDocument(id) {
+    var d = loadDb();
+    for (var i = 0; i < d.documents.length; i++) if (d.documents[i].id === id) return d.documents[i];
+    return null;
+  }
+
+  function updateDocument(id, patch) {
+    var doc = getDocument(id);
+    if (!doc) return null;
+    if (typeof patch.title === "string") doc.title = patch.title.slice(0, 200) || "Untitled document";
+    if (typeof patch.contentHtml === "string") doc.contentHtml = patch.contentHtml;
+    doc.updatedAt = nowIso();
+    persist();
+    return doc;
+  }
+
+  function deleteDocument(id) {
+    var d = loadDb();
+    d.documents = d.documents.filter(function (x) { return x.id !== id; });
+    d.shares = d.shares.filter(function (x) { return x.documentId !== id; });
+    persist();
+  }
+
+  function docSummary(doc) {
+    return { id: doc.id, title: doc.title, ownerId: doc.ownerId, createdAt: doc.createdAt, updatedAt: doc.updatedAt };
+  }
+
+  function listDocumentsForUser(userId) {
+    var d = loadDb();
+    var owned = d.documents.filter(function (x) { return x.ownerId === userId; })
+      .map(function (x) { var s = docSummary(x); s.relation = "owner"; return s; });
+    var shared = d.shares.filter(function (x) { return x.userId === userId; })
+      .map(function (s) {
+        var doc = getDocument(s.documentId);
+        if (!doc) return null;
+        var sm = docSummary(doc); sm.relation = s.role; return sm;
+      }).filter(Boolean);
+    return { owned: owned, shared: shared };
+  }
+
+  function upsertShare(opts) {
+    var d = loadDb();
+    var existing = d.shares.find(function (s) { return s.documentId === opts.documentId && s.userId === opts.userId; });
+    if (existing) { existing.role = opts.role; } else {
+      d.shares.push({ id: uid("share"), documentId: opts.documentId, userId: opts.userId, role: opts.role });
+    }
+    persist();
+  }
+
+  function removeShare(documentId, userId) {
+    var d = loadDb();
+    d.shares = d.shares.filter(function (s) { return !(s.documentId === documentId && s.userId === userId); });
+    persist();
+  }
+
+  function listSharesForDocument(documentId) {
+    var d = loadDb();
+    return d.shares.filter(function (s) { return s.documentId === documentId; }).map(function (s) {
+      var u = SEED_USERS.find(function (x) { return x.id === s.userId; });
+      return { userId: s.userId, name: u ? u.name : "Unknown", email: u ? u.email : "", role: s.role };
+    });
+  }
+
+  function getAccess(documentId, userId) {
+    var doc = getDocument(documentId);
+    if (!doc) return null;
+    if (doc.ownerId === userId) return "owner";
+    var d = loadDb();
+    var s = d.shares.find(function (x) { return x.documentId === documentId && x.userId === userId; });
+    return s ? s.role : null;
+  }
+
+  // ===================== markdown -> html (minimal, dependency-free) =====================
+  // A small, intentionally limited converter: headings, bold, italic, and
+  // bulleted/numbered lists. This mirrors the "marked"-based conversion in
+  // the Node server for the common cases a plain README/notes file uses.
+
+  function markdownToHtml(text) {
+    var lines = text.replace(/\r\n/g, "\n").split("\n");
+    var html = [];
+    var inUl = false, inOl = false;
+    function closeLists() {
+      if (inUl) { html.push("</ul>"); inUl = false; }
+      if (inOl) { html.push("</ol>"); inOl = false; }
+    }
+    function inline(s) {
+      s = escapeHtml(s);
+      s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/\*(.+?)\*/g, "<em>$1</em>");
+      s = s.replace(/`(.+?)`/g, "<code>$1</code>");
+      return s;
+    }
+    lines.forEach(function (line) {
+      var h = /^(#{1,3})\s+(.*)$/.exec(line);
+      var ul = /^[-*]\s+(.*)$/.exec(line);
+      var ol = /^\d+\.\s+(.*)$/.exec(line);
+      if (h) {
+        closeLists();
+        var level = h[1].length;
+        html.push("<h" + level + ">" + inline(h[2]) + "</h" + level + ">");
+      } else if (ul) {
+        if (!inUl) { closeLists(); html.push("<ul>"); inUl = true; }
+        html.push("<li>" + inline(ul[1]) + "</li>");
+      } else if (ol) {
+        if (!inOl) { closeLists(); html.push("<ol>"); inOl = true; }
+        html.push("<li>" + inline(ol[1]) + "</li>");
+      } else if (line.trim() === "") {
+        closeLists();
+      } else {
+        closeLists();
+        html.push("<p>" + inline(line) + "</p>");
+      }
+    });
+    closeLists();
+    return html.join("");
+  }
+
+  function txtToHtml(text) {
+    return text.split(/\n{2,}/).map(function (para) {
+      return "<p>" + escapeHtml(para).replace(/\n/g, "<br>") + "</p>";
+    }).join("");
+  }
+
+  // ===================== app state + UI =====================
+
+  var state = { currentUserId: null, owned: [], shared: [], activeTab: "owned", activeDocId: null, activeAccess: null, quill: null };
+  var SESSION_KEY = "ajaia_docs_session_v1";
+
+  function el(id) { return document.getElementById(id); }
+
+  function toast(msg) {
+    var t = el("toast");
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { t.hidden = true; }, 2600);
+  }
+
+  function renderLogin() {
+    el("login-screen").hidden = false;
+    el("app-screen").hidden = true;
+    var container = el("login-users");
+    container.innerHTML = "";
+    SEED_USERS.forEach(function (u) {
+      var btn = document.createElement("button");
+      btn.className = "login-user-btn";
+      btn.innerHTML = "Continue as <strong>" + escapeHtml(u.name) + "</strong><span class=\"email\">" + escapeHtml(u.email) + "</span>";
+      btn.addEventListener("click", function () { login(u.id); });
+      container.appendChild(btn);
+    });
+  }
+
+  function login(userId) {
+    state.currentUserId = userId;
+    try { sessionStorage.setItem(SESSION_KEY, userId); } catch (e) { /* ignore */ }
+    enterApp();
+  }
+
+  function logout() {
+    state.currentUserId = null;
+    state.activeDocId = null;
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
+    el("doc-view").hidden = true;
+    el("empty-state").hidden = false;
+    renderLogin();
+  }
+
+  function currentUser() {
+    return SEED_USERS.find(function (u) { return u.id === state.currentUserId; }) || null;
+  }
+
+  function enterApp() {
+    el("login-screen").hidden = true;
+    el("app-screen").hidden = false;
+    el("current-user-name").textContent = currentUser().name;
+    refreshDocs();
+  }
+
+  function refreshDocs() {
+    var lists = listDocumentsForUser(state.currentUserId);
+    state.owned = lists.owned;
+    state.shared = lists.shared;
+    renderDocList();
+  }
+
+  function renderDocList() {
+    renderList(el("doc-list-owned"), state.owned, "owner");
+    renderList(el("doc-list-shared"), state.shared, null);
+  }
+
+  function renderList(container, docs, forcedLabel) {
+    container.innerHTML = "";
+    if (docs.length === 0) {
+      container.innerHTML = "<div class=\"doc-list-empty\">Nothing here yet.</div>";
+      return;
+    }
+    docs.slice().sort(function (a, b) { return new Date(b.updatedAt) - new Date(a.updatedAt); }).forEach(function (d) {
+      var item = document.createElement("div");
+      item.className = "doc-item" + (d.id === state.activeDocId ? " active" : "");
+      var relation = forcedLabel || d.relation;
+      item.innerHTML = "<span class=\"doc-title\">" + escapeHtml(d.title) + "</span><span class=\"relation-chip\">" + escapeHtml(relation) + "</span>";
+      item.addEventListener("click", function () { openDoc(d.id); });
+      container.appendChild(item);
+    });
+  }
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll(".tab-btn").forEach(function (b) { b.classList.toggle("active", b.dataset.tab === tab); });
+    el("doc-list-owned").hidden = tab !== "owned";
+    el("doc-list-shared").hidden = tab !== "shared";
+  }
+
+  function ensureQuill() {
+    if (state.quill) return state.quill;
+    if (typeof Quill === "undefined") {
+      toast("The editor library didn't load (check your internet connection) \u2014 try refreshing the page.");
+      throw new Error("Quill failed to load");
+    }
+    state.quill = new Quill("#quill-editor", {
+      theme: "snow",
+      modules: {
+        toolbar: {
+          container: [
+            [{ header: [1, 2, 3, false] }],
+            ["bold", "italic", "underline", "strike"],
+            [{ list: "ordered" }, { list: "bullet" }],
+            ["blockquote", "code-block", "link"],
+            ["clean"]
+          ]
+        }
+      }
+    });
+    state.quill.on("text-change", function (delta, old, source) {
+      if (source !== "user") return;
+      if (state.activeAccess === "viewer") return;
+      scheduleSave();
+    });
+    return state.quill;
+  }
+
+  function openDoc(id) {
+    var access = getAccess(id, state.currentUserId);
+    if (!access) { toast("You don't have access to this document."); return; }
+    var doc = getDocument(id);
+    state.activeDocId = id;
+    state.activeAccess = access;
+
+    el("empty-state").hidden = true;
+    el("doc-view").hidden = false;
+    el("title-input").value = doc.title;
+    el("title-input").disabled = access === "viewer";
+    el("access-badge").textContent = access;
+    el("share-btn").hidden = access !== "owner";
+    el("save-status").textContent = "";
+
+    var quill = ensureQuill();
+    quill.setContents([]);
+    quill.clipboard.dangerouslyPasteHTML(doc.contentHtml || "");
+    quill.enable(access !== "viewer");
+
+    renderDocList();
+  }
+
+  var saveTimer = null;
+  function scheduleSave() {
+    el("save-status").textContent = "Saving...";
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveActiveDoc, 500);
+  }
+
+  function saveActiveDoc() {
+    if (!state.activeDocId || state.activeAccess === "viewer") return;
+    var contentHtml = state.quill.root.innerHTML;
+    updateDocument(state.activeDocId, { contentHtml: contentHtml });
+    el("save-status").textContent = "Saved";
+    refreshDocs();
+  }
+
+  var titleTimer = null;
+  function scheduleTitleSave() {
+    el("save-status").textContent = "Saving...";
+    clearTimeout(titleTimer);
+    titleTimer = setTimeout(function () {
+      updateDocument(state.activeDocId, { title: el("title-input").value });
+      el("save-status").textContent = "Saved";
+      refreshDocs();
+    }, 400);
+  }
+
+  function createNewDoc() {
+    var doc = createDocument({ title: "Untitled document", ownerId: state.currentUserId, contentHtml: "" });
+    refreshDocs();
+    switchTab("owned");
+    openDoc(doc.id);
+    el("title-input").focus();
+    el("title-input").select();
+  }
+
+  function importFile(file) {
+    var lower = file.name.toLowerCase();
+    if (!/\.(txt|md|markdown)$/.test(lower)) {
+      toast("Unsupported file type. Only .txt and .md files can be imported.");
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var text = String(reader.result || "");
+      var title = file.name.replace(/\.(txt|md|markdown)$/i, "") || "Imported document";
+      var html = /\.(md|markdown)$/.test(lower) ? markdownToHtml(text) : txtToHtml(text);
+      var doc = createDocument({ title: title, ownerId: state.currentUserId, contentHtml: html });
+      refreshDocs();
+      switchTab("owned");
+      openDoc(doc.id);
+      toast("Imported \"" + file.name + "\"");
+    };
+    reader.onerror = function () { toast("Could not read that file."); };
+    reader.readAsText(file);
+  }
+
+  function openShareModal() {
+    if (!state.activeDocId) return;
+    var shares = listSharesForDocument(state.activeDocId);
+    var doc = state.owned.find(function (d) { return d.id === state.activeDocId; });
+    el("share-doc-title").textContent = doc ? doc.title : "";
+    el("share-owner-name").textContent = currentUser().name;
+
+    var rows = el("share-rows");
+    rows.innerHTML = "";
+    SEED_USERS.filter(function (u) { return u.id !== state.currentUserId; }).forEach(function (u) {
+      var existing = shares.find(function (s) { return s.userId === u.id; });
+      var row = document.createElement("div");
+      row.className = "share-row";
+      row.innerHTML =
+        "<span class=\"person\">" + escapeHtml(u.name) + "<span class=\"email\">" + escapeHtml(u.email) + "</span></span>" +
+        "<select><option value=\"none\">No access</option><option value=\"viewer\">Viewer</option><option value=\"editor\">Editor</option></select>";
+      var select = row.querySelector("select");
+      select.value = existing ? existing.role : "none";
+      select.addEventListener("change", function () {
+        if (select.value === "none") {
+          removeShare(state.activeDocId, u.id);
+          toast("Removed " + u.name + "'s access");
+        } else {
+          upsertShare({ documentId: state.activeDocId, userId: u.id, role: select.value });
+          toast(u.name + " can now " + (select.value === "editor" ? "edit" : "view") + " this document");
+        }
+      });
+      rows.appendChild(row);
+    });
+    el("share-modal").hidden = false;
+  }
+
+  // ===================== wiring =====================
+
+  window.addEventListener("DOMContentLoaded", function () {
+    loadDb();
+
+    el("new-doc-btn").addEventListener("click", createNewDoc);
+    el("logout-btn").addEventListener("click", logout);
+    el("title-input").addEventListener("input", scheduleTitleSave);
+    el("share-btn").addEventListener("click", openShareModal);
+    el("share-close-btn").addEventListener("click", function () { el("share-modal").hidden = true; });
+    el("share-modal").addEventListener("click", function (e) { if (e.target === el("share-modal")) el("share-modal").hidden = true; });
+    document.querySelectorAll(".tab-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () { switchTab(btn.dataset.tab); });
+    });
+    el("import-input").addEventListener("change", function (e) {
+      var file = e.target.files[0];
+      if (file) importFile(file);
+      e.target.value = "";
+    });
+
+    var savedUser = null;
+    try { savedUser = sessionStorage.getItem(SESSION_KEY); } catch (e) { /* ignore */ }
+    if (savedUser && SEED_USERS.some(function (u) { return u.id === savedUser; })) {
+      state.currentUserId = savedUser;
+      enterApp();
+    } else {
+      renderLogin();
+    }
+  });
+})();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
