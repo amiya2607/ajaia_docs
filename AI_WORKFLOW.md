@@ -8,6 +8,44 @@ frontend, and tests, running and debugging everything in a sandboxed shell,
 visually checking the live demo in a headless browser emulator, and drafting
 this documentation set.
 
+## Update: building out the stretch goals
+
+The brief listed real-time collaboration, comments, and version history as
+stretch goals, to build only if time remained — plus `.docx` import, which had
+been narrowed out of the core File Upload requirement for the same reason.
+With time still available, all four were built in a second pass, each gated
+behind the same bar as the first pass (tested, not just written):
+
+- **Test-first for the risky one.** `.docx` import was the one genuinely new
+  integration point (a third-party parser, `mammoth`, touching untrusted
+  upload input). Rather than trust a found-online sample file, I generated a
+  minimal, valid `.docx` from scratch (`tests/fixtures/sample.docx`, built with
+  `jszip` in a throwaway script, then deleted — not part of the shipped app)
+  so the test fixture's exact structure was known and auditable, verified its
+  mammoth conversion manually before wiring it into the test suite, and added
+  a second fixture (garbage bytes with a `.docx` extension) to confirm
+  malformed input fails cleanly with a 400, not a crash.
+- **A flakiness risk caught before it ever failed, not after.** The first draft
+  of the version-history test assumed array order corresponded to edit order —
+  which depends on `listVersions`' sort tie-breaking for two edits in quick
+  succession, not something to rely on. Rewrote it to look up each returned
+  version's full content and match on a property, not position, before running
+  it rather than after it flaked.
+- **A deliberate, named scope boundary for the live demo.** Porting the new
+  features into the static `artifact/index.html` fallback raised the same
+  question as the original build: what's honest to claim in a context that
+  can't actually support it? Version history and comments ported cleanly
+  (pure client-side logic). `.docx` import and live presence/cursors do not —
+  they need a real backend and a second connected client — so rather than
+  fake them or silently omit the buttons, the fallback's banner was rewritten
+  to say so explicitly and point at the real deployment.
+- **Re-verified the same way as the first pass, not a lighter check.** Full
+  test suite (16/16, up from 9), a live `curl`-based smoke test of every new
+  endpoint against a running server, and a fresh visual pass of the updated
+  artifact in the headless-browser emulator (confirming the new Comments/
+  History buttons and modals render correctly, with no layout regressions
+  from the first pass's UI) before calling any of this done.
+
 ## Where it materially sped things up
 
 - **Scaffolding the whole stack in one pass.** Going from "a lightweight
@@ -68,22 +106,30 @@ this documentation set.
 
 ## How correctness, UX, and reliability were verified
 
-1. **Automated tests** (`npm test`, 9 cases) covering the access-control
-   matrix, the owned/shared split, markdown/plaintext import conversion and
-   sanitization (confirming an uploaded file's `<script>` tags are escaped,
-   not executed), unsupported-file-type rejection, and input validation
+1. **Automated tests** (`npm test`, 16 cases, up from 9) covering the
+   access-control matrix, the owned/shared split, import conversion and
+   sanitization for all three supported file types (confirming an uploaded
+   file's `<script>` tags are escaped, not executed, and that a malformed
+   `.docx` is rejected with 400 rather than crashing), version-history
+   snapshot/preview/restore and its access control, comment creation and
+   author/owner-only delete, presence visibility, and input validation
    (over-length titles).
 2. **Manual end-to-end verification via `curl`** against a running dev
-   server before the test suite existed in full: login as two different
-   seeded users in two separate cookie jars, create and edit a document,
-   confirm a 403 before sharing and a 200 after, confirm a viewer-role share
-   gets 403 on write, confirm file import for both a valid `.md` and a
-   rejected `.docx`.
+   server: login as two different seeded users in two separate cookie jars,
+   create and edit a document, confirm a 403 before sharing and a 200 after,
+   confirm a viewer-role share gets 403 on write, confirm file import for a
+   valid `.md` and a rejected unsupported type, and — in the second pass —
+   two content edits followed by a versions listing, a posted comment read
+   back, and a presence heartbeat visible to one user but not itself.
 3. **Visual verification of the actual rendered page** (not just the code)
    using a headless-browser-based artifact emulator: logging in, opening a
    seeded document, and opening the Share modal, confirming the layout,
    the owner/editor/viewer badges, and the seeded sharing state all render
-   correctly — this is what caught the `[hidden]`/CSS bug above.
+   correctly — this is what caught the `[hidden]`/CSS bug mentioned above. In
+   the second pass, the same check was re-run against the updated artifact
+   after porting in version history and comments: the new History and
+   Comments buttons and their modals (empty-state layout, textarea, close
+   button) render cleanly, with no regressions to the existing layout.
 4. **Syntax validation** of every JS file (`node --check`) and isolated unit
    verification of the artifact's embedded markdown-to-HTML converter against
    a sample containing headings, bold/italic, lists, and a deliberately
@@ -98,4 +144,8 @@ question is one Anthropic's own artifact platform explicitly supports). The
 same Quill setup was exercised indirectly via the Node app's static-file
 serving checks and is standard, widely-used library usage, but a full visual
 pass of the rich-text toolbar in the live hosted demo is the one thing left
-unverified by me directly.
+unverified by me directly. The same caveat applies to presence/live cursors
+and the `quill-cursors` CDN dependency specifically: the logic was verified
+via automated tests and manual `curl` checks of the presence endpoints, but
+seeing two actual cursors move in two browser windows is something only a
+human reviewer (or a real deployment) can confirm end-to-end.

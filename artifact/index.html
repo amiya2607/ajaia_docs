@@ -69,13 +69,31 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
 .share-row .person .email { display: block; font-size: 12px; color: var(--muted); }
 .share-row select { padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); font-family: inherit; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1f2328; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 13px; z-index: 100; max-width: 80vw; text-align: center; }
+.modal-wide { width: 720px; }
+.history-layout { display: flex; gap: 16px; margin-top: 8px; height: 360px; }
+.history-list { width: 200px; flex-shrink: 0; overflow-y: auto; border-right: 1px solid var(--border); padding-right: 10px; display: flex; flex-direction: column; gap: 2px; }
+.history-item { padding: 8px; border-radius: 6px; cursor: pointer; }
+.history-item:hover { background: #f1f2f4; }
+.history-item-title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-item-time { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.history-preview { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.history-preview-content { flex: 1; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; padding: 14px; font-size: 14px; margin-bottom: 12px; }
+.comment-quote { background: #fff8e1; border-left: 3px solid #f2a93b; padding: 6px 10px; font-size: 13px; margin-bottom: 8px; border-radius: 4px; font-style: italic; }
+.comment-textarea { width: 100%; min-height: 64px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); font-family: inherit; font-size: 14px; resize: vertical; margin-bottom: 8px; }
+.comments-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; max-height: 300px; overflow-y: auto; }
+.comment-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.comment-item.resolved { opacity: 0.55; }
+.comment-quote-chip { font-size: 12px; color: var(--muted); font-style: italic; margin-bottom: 4px; }
+.comment-meta { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.comment-text { font-size: 14px; margin-bottom: 6px; white-space: pre-wrap; }
+.comment-actions { display: flex; gap: 10px; }
 .top-banner { background: #eef3ff; border-bottom: 1px solid #d7e2fb; color: #26407a; font-size: 12.5px; padding: 7px 16px; text-align: center; }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 
-<div class="top-banner">Live demo build &mdash; data is stored in this browser (seeded with sample documents). The companion Node.js server in the submission's source code is the persistent, multi-device backend; see README.</div>
+<div class="top-banner">Live demo build &mdash; data is stored in this browser only (seeded with sample documents), so real-time presence/cursors and .docx import aren't available here &mdash; both need a live backend. The deployed Node.js server (see SUBMISSION.md) has the full feature set; this page covers editing, sharing, comments, and version history.</div>
 
 <div id="login-screen" class="screen">
   <div class="login-card">
@@ -116,6 +134,8 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
         <input id="title-input" class="title-input" maxlength="200" placeholder="Untitled document" />
         <span id="access-badge" class="badge"></span>
         <span id="save-status" class="save-status"></span>
+        <button id="comments-btn" class="btn btn-secondary">Comments</button>
+        <button id="history-btn" class="btn btn-secondary">History</button>
         <button id="share-btn" class="btn btn-secondary">Share</button>
       </div>
       <div id="quill-toolbar"></div>
@@ -133,6 +153,37 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
     <p class="muted">Owner: <span id="share-owner-name"></span></p>
     <div id="share-rows" class="share-rows"></div>
     <p class="hint">Changes save immediately.</p>
+  </div>
+</div>
+
+<div id="history-modal" class="modal-backdrop" hidden>
+  <div class="modal modal-wide">
+    <div class="modal-header">
+      <h2>Version history</h2>
+      <button id="history-close-btn" class="btn btn-link">Close</button>
+    </div>
+    <p class="hint">A version is saved automatically each time you save a change. Select one to preview it.</p>
+    <div class="history-layout">
+      <div id="history-list" class="history-list"></div>
+      <div class="history-preview">
+        <div id="history-preview-content" class="history-preview-content"></div>
+        <button id="history-restore-btn" class="btn btn-primary" hidden>Restore this version</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="comments-modal" class="modal-backdrop" hidden>
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Comments</h2>
+      <button id="comments-close-btn" class="btn btn-link">Close</button>
+    </div>
+    <p class="hint">Select text in the document before opening Comments to quote it, or just add a general comment. Viewers can comment too.</p>
+    <div id="comment-quote-preview" class="comment-quote" hidden></div>
+    <textarea id="comment-text-input" class="comment-textarea" placeholder="Add a comment..." maxlength="2000"></textarea>
+    <button id="comment-submit-btn" class="btn btn-primary btn-block">Comment</button>
+    <div id="comments-list" class="comments-list"></div>
   </div>
 </div>
 
@@ -181,11 +232,16 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
       try { db = JSON.parse(raw); } catch (e) { db = null; }
     }
     if (!db) {
-      db = { documents: [], shares: [] };
+      db = { documents: [], shares: [], versions: [], comments: [] };
       seedData();
     }
+    // Migrate data saved by an earlier version of this page.
+    if (!Array.isArray(db.versions)) db.versions = [];
+    if (!Array.isArray(db.comments)) db.comments = [];
     return db;
   }
+
+  var MAX_VERSIONS_PER_DOCUMENT = 50;
 
   function persist() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) { /* storage unavailable: degrade silently */ }
@@ -242,6 +298,9 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
   function updateDocument(id, patch) {
     var doc = getDocument(id);
     if (!doc) return null;
+    if (typeof patch.contentHtml === "string" && patch.contentHtml !== doc.contentHtml) {
+      snapshotVersion(doc);
+    }
     if (typeof patch.title === "string") doc.title = patch.title.slice(0, 200) || "Untitled document";
     if (typeof patch.contentHtml === "string") doc.contentHtml = patch.contentHtml;
     doc.updatedAt = nowIso();
@@ -253,6 +312,99 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
     var d = loadDb();
     d.documents = d.documents.filter(function (x) { return x.id !== id; });
     d.shares = d.shares.filter(function (x) { return x.documentId !== id; });
+    d.versions = d.versions.filter(function (x) { return x.documentId !== id; });
+    d.comments = d.comments.filter(function (x) { return x.documentId !== id; });
+    persist();
+  }
+
+  // ---------- version history ----------
+
+  function snapshotVersion(doc) {
+    var d = loadDb();
+    d.versions.push({
+      id: uid("ver"),
+      documentId: doc.id,
+      title: doc.title,
+      contentHtml: doc.contentHtml,
+      savedAt: doc.updatedAt || nowIso()
+    });
+    var forDoc = d.versions.filter(function (v) { return v.documentId === doc.id; });
+    if (forDoc.length > MAX_VERSIONS_PER_DOCUMENT) {
+      var dropIds = {};
+      forDoc.slice(0, forDoc.length - MAX_VERSIONS_PER_DOCUMENT).forEach(function (v) { dropIds[v.id] = true; });
+      d.versions = d.versions.filter(function (v) { return !dropIds[v.id]; });
+    }
+  }
+
+  function listVersions(documentId) {
+    var d = loadDb();
+    return d.versions.filter(function (v) { return v.documentId === documentId; })
+      .map(function (v) { return { id: v.id, title: v.title, savedAt: v.savedAt }; })
+      .sort(function (a, b) { return new Date(b.savedAt) - new Date(a.savedAt); });
+  }
+
+  function getVersion(documentId, versionId) {
+    var d = loadDb();
+    return d.versions.find(function (v) { return v.id === versionId && v.documentId === documentId; }) || null;
+  }
+
+  function restoreVersion(documentId, versionId) {
+    var doc = getDocument(documentId);
+    var version = getVersion(documentId, versionId);
+    if (!doc || !version) return null;
+    snapshotVersion(doc); // the pre-restore state is recoverable too
+    doc.title = version.title;
+    doc.contentHtml = version.contentHtml;
+    doc.updatedAt = nowIso();
+    persist();
+    return doc;
+  }
+
+  // ---------- comments ----------
+  // Quotes the selected text as context rather than anchoring to an exact
+  // offset -- see ARCHITECTURE.md.
+
+  function addComment(opts) {
+    var d = loadDb();
+    var comment = {
+      id: uid("cmt"),
+      documentId: opts.documentId,
+      userId: opts.userId,
+      text: opts.text,
+      quote: opts.quote || "",
+      resolved: false,
+      createdAt: nowIso()
+    };
+    d.comments.push(comment);
+    persist();
+    return comment;
+  }
+
+  function listComments(documentId) {
+    var d = loadDb();
+    return d.comments.filter(function (c) { return c.documentId === documentId; })
+      .sort(function (a, b) { return new Date(a.createdAt) - new Date(b.createdAt); })
+      .map(function (c) {
+        var u = SEED_USERS.find(function (x) { return x.id === c.userId; });
+        var out = {};
+        for (var k in c) out[k] = c[k];
+        out.authorName = u ? u.name : "Unknown user";
+        return out;
+      });
+  }
+
+  function setCommentResolved(documentId, commentId, resolved) {
+    var d = loadDb();
+    var c = d.comments.find(function (x) { return x.id === commentId && x.documentId === documentId; });
+    if (!c) return null;
+    c.resolved = !!resolved;
+    persist();
+    return c;
+  }
+
+  function deleteComment(documentId, commentId) {
+    var d = loadDb();
+    d.comments = d.comments.filter(function (x) { return !(x.id === commentId && x.documentId === documentId); });
     persist();
   }
 
@@ -358,7 +510,7 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
 
   // ===================== app state + UI =====================
 
-  var state = { currentUserId: null, owned: [], shared: [], activeTab: "owned", activeDocId: null, activeAccess: null, quill: null };
+  var state = { currentUserId: null, owned: [], shared: [], activeTab: "owned", activeDocId: null, activeAccess: null, quill: null, pendingCommentQuote: "" };
   var SESSION_KEY = "ajaia_docs_session_v1";
 
   function el(id) { return document.getElementById(id); }
@@ -585,6 +737,114 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
     el("share-modal").hidden = false;
   }
 
+  // ===================== version history UI =====================
+
+  function openHistoryModal() {
+    if (!state.activeDocId) return;
+    var versions = listVersions(state.activeDocId);
+    renderHistoryList(versions);
+    el("history-preview-content").innerHTML = versions.length
+      ? "<p class=\"muted\">Select a version on the left to preview it.</p>"
+      : "<p class=\"muted\">No earlier versions yet \u2014 a version is saved automatically each time you save a change.</p>";
+    el("history-restore-btn").hidden = true;
+    el("history-modal").hidden = false;
+  }
+
+  function renderHistoryList(versions) {
+    var list = el("history-list");
+    list.innerHTML = "";
+    if (versions.length === 0) {
+      list.innerHTML = "<div class=\"doc-list-empty\">No versions yet.</div>";
+      return;
+    }
+    versions.forEach(function (v) {
+      var item = document.createElement("div");
+      item.className = "history-item";
+      item.innerHTML = "<div class=\"history-item-title\">" + escapeHtml(v.title) + "</div><div class=\"history-item-time\">" + new Date(v.savedAt).toLocaleString() + "</div>";
+      item.addEventListener("click", function () { previewVersion(v.id); });
+      list.appendChild(item);
+    });
+  }
+
+  function previewVersion(versionId) {
+    var version = getVersion(state.activeDocId, versionId);
+    el("history-preview-content").innerHTML = (version && version.contentHtml) || "<p class=\"muted\">(empty)</p>";
+    var restoreBtn = el("history-restore-btn");
+    restoreBtn.hidden = state.activeAccess === "viewer";
+    restoreBtn.onclick = function () { doRestoreVersion(versionId); };
+  }
+
+  function doRestoreVersion(versionId) {
+    restoreVersion(state.activeDocId, versionId);
+    toast("Version restored \u2014 your previous content was saved as a version too.");
+    el("history-modal").hidden = true;
+    openDoc(state.activeDocId);
+  }
+
+  // ===================== comments UI =====================
+
+  function openCommentsModal() {
+    if (!state.activeDocId) return;
+    var selection = state.quill ? state.quill.getSelection() : null;
+    if (selection && selection.length > 0) {
+      state.pendingCommentQuote = state.quill.getText(selection.index, selection.length).trim();
+    } else {
+      state.pendingCommentQuote = "";
+    }
+    var preview = el("comment-quote-preview");
+    if (state.pendingCommentQuote) {
+      preview.hidden = false;
+      preview.textContent = "\u201c" + state.pendingCommentQuote + "\u201d";
+    } else {
+      preview.hidden = true;
+    }
+    el("comment-text-input").value = "";
+    el("comments-modal").hidden = false;
+    renderComments(listComments(state.activeDocId));
+  }
+
+  function renderComments(comments) {
+    var list = el("comments-list");
+    list.innerHTML = "";
+    if (comments.length === 0) {
+      list.innerHTML = "<div class=\"doc-list-empty\">No comments yet.</div>";
+      return;
+    }
+    comments.slice().reverse().forEach(function (c) {
+      var item = document.createElement("div");
+      item.className = "comment-item" + (c.resolved ? " resolved" : "");
+      var canDelete = c.userId === state.currentUserId || state.activeAccess === "owner";
+      item.innerHTML =
+        (c.quote ? "<div class=\"comment-quote-chip\">\u201c" + escapeHtml(c.quote) + "\u201d</div>" : "") +
+        "<div class=\"comment-meta\">" + escapeHtml(c.authorName) + " \u00b7 " + new Date(c.createdAt).toLocaleString() + "</div>" +
+        "<div class=\"comment-text\">" + escapeHtml(c.text) + "</div>" +
+        "<div class=\"comment-actions\">" +
+        "<button class=\"btn btn-link comment-resolve-btn\">" + (c.resolved ? "Reopen" : "Resolve") + "</button>" +
+        (canDelete ? "<button class=\"btn btn-link comment-delete-btn\">Delete</button>" : "") +
+        "</div>";
+      item.querySelector(".comment-resolve-btn").addEventListener("click", function () {
+        setCommentResolved(state.activeDocId, c.id, !c.resolved);
+        renderComments(listComments(state.activeDocId));
+      });
+      var del = item.querySelector(".comment-delete-btn");
+      if (del) del.addEventListener("click", function () {
+        deleteComment(state.activeDocId, c.id);
+        renderComments(listComments(state.activeDocId));
+      });
+      list.appendChild(item);
+    });
+  }
+
+  function submitComment() {
+    var text = el("comment-text-input").value.trim();
+    if (!text) return;
+    addComment({ documentId: state.activeDocId, userId: state.currentUserId, text: text, quote: state.pendingCommentQuote });
+    el("comment-text-input").value = "";
+    el("comment-quote-preview").hidden = true;
+    state.pendingCommentQuote = "";
+    renderComments(listComments(state.activeDocId));
+  }
+
   // ===================== wiring =====================
 
   window.addEventListener("DOMContentLoaded", function () {
@@ -596,6 +856,16 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
     el("share-btn").addEventListener("click", openShareModal);
     el("share-close-btn").addEventListener("click", function () { el("share-modal").hidden = true; });
     el("share-modal").addEventListener("click", function (e) { if (e.target === el("share-modal")) el("share-modal").hidden = true; });
+
+    el("history-btn").addEventListener("click", openHistoryModal);
+    el("history-close-btn").addEventListener("click", function () { el("history-modal").hidden = true; });
+    el("history-modal").addEventListener("click", function (e) { if (e.target === el("history-modal")) el("history-modal").hidden = true; });
+
+    el("comments-btn").addEventListener("click", openCommentsModal);
+    el("comments-close-btn").addEventListener("click", function () { el("comments-modal").hidden = true; });
+    el("comments-modal").addEventListener("click", function (e) { if (e.target === el("comments-modal")) el("comments-modal").hidden = true; });
+    el("comment-submit-btn").addEventListener("click", submitComment);
+
     document.querySelectorAll(".tab-btn").forEach(function (btn) {
       btn.addEventListener("click", function () { switchTab(btn.dataset.tab); });
     });

@@ -245,7 +245,7 @@ export function createApp(store) {
         return res.status(400).json({ error: "No file uploaded." });
       }
       try {
-        const { title, contentHtml } = importFileToDocument(req.file.originalname, req.file.buffer);
+        const { title, contentHtml } = await importFileToDocument(req.file.originalname, req.file.buffer);
         const doc = store.createDocument({ title, contentHtml, ownerId: req.user.id });
         res.status(201).json({ document: doc });
       } catch (err) {
@@ -254,6 +254,156 @@ export function createApp(store) {
         }
         throw err;
       }
+    })
+  );
+
+  // ---------- shared access-check helper for the routes below ----------
+  // (The routes above predate this helper and were left as-is rather than
+  // churned for a style-only refactor; this keeps the diff for the new
+  // features focused.)
+
+  function requireDocAccess(req, res, { minRole } = {}) {
+    const access = store.getAccess(req.params.id, req.user.id);
+    if (!access) {
+      const exists = !!store.getDocument(req.params.id);
+      res.status(exists ? 403 : 404).json({
+        error: exists ? "You don't have access to this document." : "Document not found.",
+      });
+      return null;
+    }
+    if (minRole === "editor" && access === "viewer") {
+      res.status(403).json({ error: "You have view-only access to this document." });
+      return null;
+    }
+    if (minRole === "owner" && access !== "owner") {
+      res.status(403).json({ error: "Only the owner can do this." });
+      return null;
+    }
+    return access;
+  }
+
+  // ---------- version history ----------
+  // A version is snapshotted automatically by the store on every real
+  // content change (see store.js) -- there is no separate "save a version"
+  // action for the user to remember to take.
+
+  app.get(
+    "/api/documents/:id/versions",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!requireDocAccess(req, res)) return;
+      res.json({ versions: store.listVersions(req.params.id) });
+    })
+  );
+
+  app.get(
+    "/api/documents/:id/versions/:versionId",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!requireDocAccess(req, res)) return;
+      const version = store.getVersion(req.params.id, req.params.versionId);
+      if (!version) return res.status(404).json({ error: "Version not found." });
+      res.json({ version });
+    })
+  );
+
+  app.post(
+    "/api/documents/:id/versions/:versionId/restore",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!requireDocAccess(req, res, { minRole: "editor" })) return;
+      const doc = store.restoreVersion(req.params.id, req.params.versionId);
+      if (!doc) return res.status(404).json({ error: "Version not found." });
+      res.json({ document: doc });
+    })
+  );
+
+  // ---------- comments ----------
+  // Commenting does not require edit access -- a viewer can comment, same
+  // as Google Docs treats suggesting/commenting as separate from editing.
+
+  app.get(
+    "/api/documents/:id/comments",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!requireDocAccess(req, res)) return;
+      res.json({ comments: store.listComments(req.params.id) });
+    })
+  );
+
+  app.post(
+    "/api/documents/:id/comments",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!requireDocAccess(req, res)) return;
+      const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+      if (!text) return res.status(400).json({ error: "Comment text is required." });
+      if (text.length > 2000) {
+        return res.status(400).json({ error: "Comment must be 2000 characters or fewer." });
+      }
+      const quote = typeof req.body?.quote === "string" ? req.body.quote.slice(0, 300) : "";
+      const comment = store.addComment({ documentId: req.params.id, userId: req.user.id, text, quote });
+      res.status(201).json({ comment: { ...comment, authorName: req.user.name } });
+    })
+  );
+
+  app.patch(
+    "/api/documents/:id/comments/:commentId",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!requireDocAccess(req, res)) return;
+      const resolved = !!req.body?.resolved;
+      const comment = store.setCommentResolved(req.params.id, req.params.commentId, resolved);
+      if (!comment) return res.status(404).json({ error: "Comment not found." });
+      res.json({ comment });
+    })
+  );
+
+  app.delete(
+    "/api/documents/:id/comments/:commentId",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const access = requireDocAccess(req, res);
+      if (!access) return;
+      const comment = store.getComment(req.params.id, req.params.commentId);
+      if (!comment) return res.status(404).json({ error: "Comment not found." });
+      if (comment.userId !== req.user.id && access !== "owner") {
+        return res
+          .status(403)
+          .json({ error: "Only the comment's author or the document owner can delete it." });
+      }
+      store.deleteComment(req.params.id, req.params.commentId);
+      res.json({ ok: true });
+    })
+  );
+
+  // ---------- presence (who has this document open right now) ----------
+  // Polling-based, not WebSockets -- see ARCHITECTURE.md for why. The
+  // frontend posts a heartbeat (with the caller's current cursor
+  // position) every few seconds and on selection changes, and polls this
+  // same endpoint back to render other users' presence/cursors.
+
+  app.post(
+    "/api/documents/:id/presence",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!requireDocAccess(req, res)) return;
+      const { index, length } = req.body || {};
+      store.touchPresence(
+        req.params.id,
+        req.user.id,
+        typeof index === "number" ? { index, length } : {}
+      );
+      res.json({ ok: true });
+    })
+  );
+
+  app.get(
+    "/api/documents/:id/presence",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!requireDocAccess(req, res)) return;
+      res.json({ users: store.listPresence(req.params.id, req.user.id) });
     })
   );
 

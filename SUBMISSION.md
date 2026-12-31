@@ -12,29 +12,43 @@
 | `README.md` | Local setup and run instructions, demo accounts, feature overview. |
 | `ARCHITECTURE.md` | The architecture note: what was prioritized, what was cut, and why. |
 | `AI_WORKFLOW.md` | The AI-native workflow note: tools used, what materially sped things up, what was changed/rejected from the first AI-generated pass, how correctness was verified. |
-| `VIDEO_SCRIPT.md` | Talking-point outline used to record the walkthrough video. |
 | `walkthrough_video_url.txt` | The walkthrough video link. |
 | `SUBMISSION.md` | This file. |
 
 ## Live product URL
 
-**https://claude.ai/artifact/PsvwvxqSt6R7tkYGBEStQE**
+**https://ajaia-docs-2ynf.onrender.com/**
 
-Open it, pick any of the three seeded demo accounts (no password), and use it
-directly — it's seeded with sample documents and sharing already set up. See
-`README.md` for what to click to exercise the sharing flow specifically.
+This is the real Node/Express backend (not a static demo) — deployed on
+Render's free tier. Open it, pick any of the three seeded demo accounts (no
+password), and use it directly — it's seeded with sample documents and
+sharing already set up. See `README.md` for what to click to exercise the
+sharing flow specifically.
 
-(This is a Claude Artifact — see `ARCHITECTURE.md` for why it was the chosen
-deployment path. It must be shared as "Anyone with the link" for reviewers to
-open it; if you hit an access prompt, let me know and I'll fix the sharing
-setting.)
+Note: Render's free tier spins down after inactivity, so the very first load
+can take 30-50 seconds to wake up. A second load is instant.
+
+Beyond the core editor/sharing/import requirements, this build also includes
+document version history, comments, polling-based real-time presence with
+live collaborator cursors, and `.docx` import — see `README.md` for how to use
+each and `ARCHITECTURE.md` for the design tradeoffs behind them.
+
+A secondary, zero-setup static fallback (same core UI plus version history and
+comments, localStorage instead of a server) is also included at
+`artifact/index.html` — see `ARCHITECTURE.md` for why it exists and which
+features it doesn't carry (`.docx` import and live presence/cursors need a
+real backend).
+
+## GitHub repository
+
+**https://github.com/amiya2607/ajaia_docs**
 
 ## Local setup (the full backend + tests)
 
 ```bash
 npm install
 npm start      # open http://localhost:3000
-npm test       # 9 automated tests
+npm test       # 16 automated tests
 ```
 
 Full details, demo-account credentials, and file-import notes are in
