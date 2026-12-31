@@ -68,4 +68,4 @@ live demo or the local app:
 
 ## Walkthrough video
 
-**[FILL IN: Loom/YouTube link — see `walkthrough_video_url.txt`]**
+**https://www.loom.com/share/5a666b34654d4c1d85b03c778a20f767**
